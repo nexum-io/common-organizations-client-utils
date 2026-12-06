@@ -57,7 +57,7 @@ The forwarded delegation token must have been minted for this service's own api-
 
 `userSubject` must be non-empty. With a falsy `userSubject` the client emits no `X-Delegation-JWT`, even when `options.delegationJwt` is set, and core-organizations-ms answers 401 `auth.delegation_missing`.
 
-Other accepted per-call options: `options.timeoutMs` (request timeout in ms, default is the constructor `timeoutMs`) and `options.maxRetries` (default is the constructor `maxRetries`). `createOrganizationApiKey` and `rotateOrganizationApiKey` always stay no-retry: a caller `maxRetries` is ignored there.
+Other accepted per-call options: `options.timeoutMs` (request timeout in ms, default is the constructor `timeoutMs`) and `options.maxRetries` (default is the constructor `maxRetries`). `createOrganizationApiKey` and `rotateOrganizationApiKey` always stay no-retry: a caller `maxRetries` is ignored there. `createOrganization` and `createOrganizationInvite` take `options.idempotencyKey` (DEV-2838): it is sent as `Idempotency-Key`, and only then are they retried.
 
 ## Methods
 
@@ -93,6 +93,7 @@ A key is `{ id, name, prefix, scopes, expiresAt, revokedAt, createdAt, createdBy
 
 ## Organization API keys
 
+- `createOrganization` and `createOrganizationInvite` are **retried only with `options.idempotencyKey`** (DEV-2838). Core answers a repeat of the key with what the first call created (an invite with a fresh token). Without the key they are sent once: a retry after a lost response would create a second organization (with the caller as OWNER) or a second live invite. Generate one key per user intent (for example per form submit) and reuse it for every retry of that intent.
 - `createOrganizationApiKey` and `rotateOrganizationApiKey` are **never retried**, whatever the instance `maxRetries`: each successful call mints a new secret, and a retry after a lost response could mint a second one nobody sees. A timeout does not prove the call failed — re-read `listOrganizationApiKeys` before trying again. All other methods keep the instance retry policy.
 - `introspectApiKey(presentedKey)` sends **no** `X-Delegation-JWT` and is meant for the `partners` consumer. The presented key travels only in the request body (`{ apiKey }`), never in the path or query, which end up in error messages and retry logs. On success Core returns the key with `status: "active"`.
 - `isActiveOrganizationMember(organizationId, userSubject, options?)` is the S2S membership check for the `arbitrator` consumer key. It sends **no** `X-Delegation-JWT` and no `X-User-Subject` (even if the constructor has `getDelegationJwt`); `timeoutMs` / `maxRetries` are honoured and GET retries on 429/5xx. Both arguments are `encodeURIComponent`-encoded; an empty or non-string argument throws a `CoreOrganizationsError` (400) before any HTTP call. Core wraps this route in a `{ data }` envelope (other routes return a bare body). The result is a strict boolean: `true` only for `{ data: { active: true } }`, `false` only for `{ data: { active: false } }` (non-member, unknown or archived org). Any other body throws `CoreOrganizationsError` (`statusCode` 502, `meta.malformedResponse: true`), as do 400/401/403/5xx. **Treat every thrown error as "deny"** (fail closed), never as `false`-and-continue or `true`.
