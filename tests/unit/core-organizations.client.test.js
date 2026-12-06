@@ -544,6 +544,30 @@ describe('CoreOrganizationsClient', () => {
       expect(cfg.headers['X-Delegation-JWT']).toBe('per-call-jwt');
     });
 
+    // DEV-2838: an unkeyed create is sent once; with Idempotency-Key it is retried (Core replays the first create).
+    test.each([
+      ['createOrganization', (c, o) => c.createOrganization('user-1', { name: 'Acme' }, o)],
+      ['createOrganizationInvite', (c, o) => c.createOrganizationInvite('user-1', 'org-1', { email: 'a@b.c' }, o)],
+    ])('%s without idempotencyKey is never retried, even when asked to', async (_name, call) => {
+      axios.post.mockRejectedValue({ response: { status: 503, data: {} }, message: 'x' });
+      await expect(call(make({ maxRetries: 2, retryBaseDelayMs: 1 }), { delegationJwt: 'per-call-jwt', maxRetries: 5 }))
+        .rejects.toThrow();
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(axios.post.mock.calls[0][2].headers).not.toHaveProperty('Idempotency-Key');
+    });
+
+    test.each([
+      ['createOrganization', (c, o) => c.createOrganization('user-1', { name: 'Acme' }, o)],
+      ['createOrganizationInvite', (c, o) => c.createOrganizationInvite('user-1', 'org-1', { email: 'a@b.c' }, o)],
+    ])('%s with idempotencyKey sends Idempotency-Key and retries a 5xx', async (_name, call) => {
+      axios.post
+        .mockRejectedValueOnce({ response: { status: 503, data: {} }, message: 'x' })
+        .mockResolvedValue({ data: { id: 'x' } });
+      await call(make({ maxRetries: 2, retryBaseDelayMs: 1 }), { delegationJwt: 'per-call-jwt', idempotencyKey: 'k-1' });
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(axios.post.mock.calls[1][2].headers['Idempotency-Key']).toBe('k-1');
+    });
+
     test('no-retry key minting stays no-retry when options are passed', async () => {
       axios.post.mockRejectedValue({ response: { status: 503, data: {} }, message: 'x' });
       await expect(

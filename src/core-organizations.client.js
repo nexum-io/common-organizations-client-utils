@@ -11,6 +11,16 @@ const BARE_ORIGIN_TRAP_RE = /\/api(\/v\d+)?\/?$/;
 const NO_RETRY = Object.freeze({ maxRetries: 0 });
 
 /**
+ * Options of a create (organization, invite): no retry unless the caller gave an idempotency key, which must be a
+ * non-empty string; the server validates its format.
+ */
+function createOptions(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const key = typeof opts.idempotencyKey === 'string' && opts.idempotencyKey !== '' ? opts.idempotencyKey : undefined;
+  return key ? { ...opts, idempotencyKey: key } : { ...opts, ...NO_RETRY, idempotencyKey: undefined };
+}
+
+/**
  * HTTP transport to core-organizations-ms internal API.
  * Contract: core-organizations-ms/docs/openapi/internal-api.openapi.yaml
  *
@@ -66,11 +76,12 @@ class CoreOrganizationsClient {
     }
   }
 
-  async #headers(userSubject, { delegationJwt } = {}) {
+  async #headers(userSubject, { delegationJwt, idempotencyKey } = {}) {
     const headers = {
       'Content-Type': 'application/json',
       'api-key': this.apiKey,
       ...outboundTraceHeaders(),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     };
     if (!userSubject) {
       return headers;
@@ -153,6 +164,7 @@ class CoreOrganizationsClient {
     const url = `${this.apiRoot}${path}`;
     const headers = await this.#headers(userSubject, {
       delegationJwt: options.delegationJwt,
+      idempotencyKey: options.idempotencyKey,
     });
     const config = {
       headers,
@@ -180,8 +192,13 @@ class CoreOrganizationsClient {
     return this.#request('GET', `/users/${encoded}/organizations`, { userSubject, options });
   }
 
+  /**
+   * DEV-2838: a create is retried only under `options.idempotencyKey` (sent as `Idempotency-Key`; Core answers a
+   * repeat with what the first call created). Without a key it is sent once: a retry after a lost response would
+   * create a second organization with the caller as OWNER.
+   */
   createOrganization(userSubject, body, options) {
-    return this.#request('POST', '/organizations', { userSubject, body, options });
+    return this.#request('POST', '/organizations', { userSubject, body, options: createOptions(options) });
   }
 
   getOrganization(userSubject, orgId, options) {
@@ -225,8 +242,13 @@ class CoreOrganizationsClient {
     return this.#request('GET', `/organizations/${orgId}/invites`, { userSubject, options });
   }
 
+  /** DEV-2838: retried only under `options.idempotencyKey`, see `createOrganization`. */
   createOrganizationInvite(userSubject, orgId, body, options) {
-    return this.#request('POST', `/organizations/${orgId}/invites`, { userSubject, body, options });
+    return this.#request('POST', `/organizations/${orgId}/invites`, {
+      userSubject,
+      body,
+      options: createOptions(options),
+    });
   }
 
   revokeOrganizationInvite(userSubject, orgId, inviteId, options) {
