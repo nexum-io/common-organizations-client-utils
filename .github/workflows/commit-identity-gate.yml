@@ -1,0 +1,79 @@
+name: Commit identity gate
+
+# Copied from nexum-io/bootstrap: content/templates/commit-identity-gate.yml (DEV-3254).
+# Edit the template there, never a repo copy. Rules: bootstrap/content/policy/security.md#commit-identity.
+#
+# Fails a PR when a commit it adds carries an address outside the allowlist: author, committer,
+# or any Co-authored-by line. Older history is not checked.
+# People commit only as @nexumpay.io; the other entries are bot and GitHub-generated addresses.
+# ALLOWED_RE must stay identical to bootstrap/scripts/git-hooks/nexum-commit-identity.sh.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: identity-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  identity-gate:
+    name: identity-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check commit addresses
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          # Lower-case, whole-address regex: team domain, GitHub bots ([bot] noreply), GitHub web
+          # commits and merges, Claude and Cursor co-author lines.
+          ALLOWED_RE='[^@]+@nexumpay\.io|[0-9]+\+[^@]+\[bot\]@users\.noreply\.github\.com|noreply@github\.com|noreply@anthropic\.com|cursoragent@cursor\.com'
+
+          RANGE="origin/${BASE_REF}..${HEAD_SHA}"
+          COMMITS=$(git rev-list "$RANGE")
+          if [ -z "$COMMITS" ]; then
+            echo "No new commits in ${RANGE}"
+            exit 0
+          fi
+
+          disallowed_count=0
+          check_address() { # <sha> <field> <raw value: "email" or "Name <email>">
+            local addr=$3
+            if [[ $addr =~ \<([^>]*)\> ]]; then addr=${BASH_REMATCH[1]}; fi
+            addr=$(tr '[:upper:]' '[:lower:]' <<< "$addr")
+            if [[ $addr =~ ^($ALLOWED_RE)$ ]]; then
+              return 0
+            fi
+            echo "::error::${1} ${2}: '${3}' is not an allowed address"
+            disallowed_count=$((disallowed_count + 1))
+          }
+
+          for sha in $COMMITS; do
+            check_address "$sha" author "$(git show -s --format='%ae' "$sha")"
+            check_address "$sha" committer "$(git show -s --format='%ce' "$sha")"
+            # Any Co-authored-by line in the message, not only the final trailer block.
+            while IFS= read -r line; do
+              check_address "$sha" co-author "$(sed -E 's/^[[:space:]]*[Cc]o-[Aa]uthored-[Bb]y:[[:space:]]*//' <<< "$line")"
+            done < <(git show -s --format='%B' "$sha" | grep -iE '^[[:space:]]*co-authored-by:' || true)
+          done
+
+          total=$(wc -l <<< "$COMMITS" | tr -d ' ')
+          if [ "$disallowed_count" -gt 0 ]; then
+            echo "::error::${disallowed_count} disallowed address(es) in ${total} commit(s). How to fix: bootstrap/content/policy/security.md#commit-identity"
+            exit 1
+          fi
+          echo "OK: ${total} commit(s) checked in ${RANGE}"
