@@ -1,0 +1,84 @@
+name: Linear naming gate
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: naming-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  naming-gate:
+    name: naming-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate branch name and PR title
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -eu
+
+          TYPES='feature|bug|fix|custom|chore|docs|refactor|test|audit'
+          LINEAR_BRANCH="^(${TYPES})_[A-Z]{2,10}-[0-9]+_[a-z0-9]+(_[a-z0-9]+)*$"
+          # Fallback slug matches create-agent-worktree.sh slug_ok: [A-Za-z0-9][A-Za-z0-9._-]*
+          FALLBACK_BRANCH="^(ai/(${TYPES})/[A-Za-z0-9][A-Za-z0-9._-]*|feature/[A-Za-z0-9][A-Za-z0-9._-]*)$"
+          EXEMPT='^(develop|main|master|release/.+|ai/release/.+|dependabot/.+|renovate/.+|hotfix/.+|revert-.+|patch-[0-9]+)$'
+          TITLE_RE='^[A-Z]{2,10}-[0-9]+: .+'
+          MAGIC='(close[sd]?|fix(e[sd])?|resolve[sd]?|ref|refs|references|related to|part of|contributes to|towards)'
+
+          matches() { printf '%s' "$2" | grep -Eq "$1"; }
+
+          if matches "$EXEMPT" "$BRANCH"; then
+            echo "Exempt branch: $BRANCH"
+            exit 0
+          fi
+
+          if [ "${#BRANCH}" -gt 80 ]; then
+            echo "::error::Branch name exceeds 80 characters (${#BRANCH}): $BRANCH"
+            exit 1
+          fi
+
+          if matches "$LINEAR_BRANCH" "$BRANCH"; then
+            BRANCH_ID=$(printf '%s' "$BRANCH" | grep -Eo '[A-Z]{2,10}-[0-9]+' | head -1)
+
+            if ! matches "$TITLE_RE" "$TITLE"; then
+              echo "::error::PR title must start with the Linear issue ID, e.g. '${BRANCH_ID}: short summary'"
+              exit 1
+            fi
+
+            TITLE_ID=$(printf '%s' "$TITLE" | grep -Eo '^[A-Z]{2,10}-[0-9]+')
+            if [ "$BRANCH_ID" != "$TITLE_ID" ]; then
+              echo "::error::Issue ID mismatch - branch has ${BRANCH_ID}, title has ${TITLE_ID}"
+              exit 1
+            fi
+
+            if ! printf '%s' "${BODY:-}" | grep -Eiq "${MAGIC}[[:space:]]+${BRANCH_ID}"; then
+              echo "::warning::No Linear magic word in the PR body. Add 'Fixes ${BRANCH_ID}' for a PR into develop, or 'Related to ${BRANCH_ID}' for a PR into an integration branch."
+            fi
+
+            echo "OK: ${BRANCH} / ${TITLE}"
+            exit 0
+          fi
+
+          if matches "$FALLBACK_BRANCH" "$BRANCH"; then
+            # Only a leading ID:… counts — mid-title tokens like UTF-8 / SHA-256 / CVE-2021 must not fail
+            if printf '%s' "$TITLE" | grep -Eq '^[A-Z]{2,10}-[0-9]+:'; then
+              echo "::error::PR title references a Linear issue but the branch does not use the Linear format. Rename the branch to <type>_<ID>_<slug>."
+              exit 1
+            fi
+            echo "::notice::Fallback branch format accepted (no Linear issue detected)."
+            exit 0
+          fi
+
+          echo "::error::Branch '${BRANCH}' matches no accepted format."
+          echo "  Linear-tracked: <type>_<KEY>-<NUM>_<slug>   e.g. fix_DEV-1234_dispute_deadline_rounding"
+          echo "  No issue:       ai/<type>/<slug>  or  feature/<slug>"
+          echo "  types: ${TYPES}"
+          exit 1
