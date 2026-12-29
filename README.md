@@ -61,7 +61,7 @@ Other accepted per-call options: `options.timeoutMs` (request timeout in ms, def
 
 ## Methods
 
-Method name = Core OpenAPI `operationId`. Routes are relative to `{baseUrl}/api/v1/internal`. Every call sends the product `api-key`. User-scoped methods also send `X-Delegation-JWT` from `getDelegationJwt({ userSubject })` or per-call `options.delegationJwt` (path still uses the `userSubject` argument). Methods resolve with Core's JSON body as is; HTTP failures reject with `CoreOrganizationsError`.
+Method name = Core OpenAPI `operationId`, except `listUserOrganizations`, which kept its name when it moved to Core's `listOwnOrganizations`. Routes are relative to `{baseUrl}/api/v1/internal`. Every call sends the product `api-key`. User-scoped methods also send `X-Delegation-JWT` from `getDelegationJwt({ userSubject })` or per-call `options.delegationJwt`; `userSubject` only selects the token and is not sent. Methods resolve with Core's JSON body as is; HTTP failures reject with `CoreOrganizationsError`.
 
 | Method | Route | Notes |
 |--------|-------|-------|
