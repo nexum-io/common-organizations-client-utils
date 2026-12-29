@@ -12,7 +12,7 @@ Product adapters and domain error maps stay in each MS.
 ## Install
 
 ```bash
-npm install github:nexum-io/common-organizations-client-utils#v0.4.0
+npm install github:nexum-io/common-organizations-client-utils#v0.11.0
 ```
 
 ## Usage
@@ -65,7 +65,7 @@ Method name = Core OpenAPI `operationId`. Routes are relative to `{baseUrl}/api/
 
 | Method | Route | Notes |
 |--------|-------|-------|
-| `listUserOrganizations(userSubject, options?)` | `GET /users/{userSubject}/organizations` | |
+| `listUserOrganizations(userSubject, options?)` | `GET /organizations` | the delegation `sub` is the caller; v0.11.0+ (older versions call the deprecated `/users/{userSubject}/organizations`) |
 | `createOrganization(userSubject, body, options?)` | `POST /organizations` | |
 | `getOrganization(userSubject, orgId, options?)` | `GET /organizations/{orgId}` | |
 | `updateOrganization(userSubject, orgId, body, options?)` | `PATCH /organizations/{orgId}` | |
