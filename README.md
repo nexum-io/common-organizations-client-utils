@@ -12,7 +12,7 @@ Product adapters and domain error maps stay in each MS.
 ## Install
 
 ```bash
-npm install github:nexum-io/common-organizations-client-utils#v0.4.0
+npm install github:nexum-io/common-organizations-client-utils#v0.11.0
 ```
 
 ## Usage
@@ -61,11 +61,11 @@ Other accepted per-call options: `options.timeoutMs` (request timeout in ms, def
 
 ## Methods
 
-Method name = Core OpenAPI `operationId`. Routes are relative to `{baseUrl}/api/v1/internal`. Every call sends the product `api-key`. User-scoped methods also send `X-Delegation-JWT` from `getDelegationJwt({ userSubject })` or per-call `options.delegationJwt` (path still uses the `userSubject` argument). Methods resolve with Core's JSON body as is; HTTP failures reject with `CoreOrganizationsError`.
+Method name = Core OpenAPI `operationId`, with these exceptions: `listUserOrganizations` calls `listOwnOrganizations`; `isActiveOrganizationMember` and `checkOrganizationPermission` call `checkMembership`. Routes are relative to `{baseUrl}/api/v1/internal`. Every call sends the product `api-key`. User-scoped methods also send `X-Delegation-JWT` from `getDelegationJwt({ userSubject })` or per-call `options.delegationJwt`; `userSubject` only selects the token and is not sent. Methods resolve with Core's JSON body as is; HTTP failures reject with `CoreOrganizationsError`.
 
 | Method | Route | Notes |
 |--------|-------|-------|
-| `listUserOrganizations(userSubject, options?)` | `GET /users/{userSubject}/organizations` | |
+| `listUserOrganizations(userSubject, options?)` | `GET /organizations` | the delegation `sub` is the caller; v0.11.0+ (older versions call the deprecated `/users/{userSubject}/organizations`) |
 | `createOrganization(userSubject, body, options?)` | `POST /organizations` | |
 | `getOrganization(userSubject, orgId, options?)` | `GET /organizations/{orgId}` | |
 | `updateOrganization(userSubject, orgId, body, options?)` | `PATCH /organizations/{orgId}` | |

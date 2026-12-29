@@ -44,6 +44,21 @@ describe('CoreOrganizationsClient', () => {
     );
   });
 
+  test('listUserOrganizations reads GET /organizations: the caller is named by the delegation only', async () => {
+    axios.get.mockResolvedValue({ data: { items: [{ id: 'org-1' }] } });
+    const client = new CoreOrganizationsClient({
+      baseUrl: 'http://core:8092',
+      apiKey: 'secret',
+      logger,
+      getDelegationJwt,
+    });
+    await expect(client.listUserOrganizations('user-1')).resolves.toEqual({ items: [{ id: 'org-1' }] });
+    const [url, config] = axios.get.mock.calls[0];
+    expect(url).toBe('http://core:8092/api/v1/internal/organizations');
+    expect(config.headers['X-Delegation-JWT']).toBe('test-delegation-jwt');
+    expect(JSON.stringify([url, config])).not.toContain('user-1');
+  });
+
   test('createOrganization posts to /api/v1/internal/organizations with headers', async () => {
     axios.post.mockResolvedValue({ data: { id: 'org-1', name: 'Acme' } });
     const client = new CoreOrganizationsClient({

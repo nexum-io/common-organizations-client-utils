@@ -187,9 +187,10 @@ class CoreOrganizationsClient {
   // `options.delegationJwt` (string) is the per-call X-Delegation-JWT and wins
   // over the constructor `getDelegationJwt`. `timeoutMs` / `maxRetries` are
   // honoured as well. Key-minting calls ignore a caller `maxRetries` (never retried).
+
+  /** The organizations of the delegation `sub`: `userSubject` only selects the token, it is not sent (DEV-3760). */
   listUserOrganizations(userSubject, options) {
-    const encoded = encodeURIComponent(userSubject);
-    return this.#request('GET', `/users/${encoded}/organizations`, { userSubject, options });
+    return this.#request('GET', '/organizations', { userSubject, options });
   }
 
   /**
