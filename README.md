@@ -65,7 +65,7 @@ Method name = Core OpenAPI `operationId`, with these exceptions: `listUserOrgani
 
 | Method | Route | Notes |
 |--------|-------|-------|
-| `listUserOrganizations(userSubject, options?)` | `GET /organizations` | the delegation `sub` is the caller; v0.11.0+ (older versions call the deprecated `/users/{userSubject}/organizations`) |
+| `listUserOrganizations(userSubject, options?)` | `GET /organizations` | the delegation `sub` is the caller; v0.11.0+ (older versions call `/users/{userSubject}/organizations`, which Core removed) |
 | `createOrganization(userSubject, body, options?)` | `POST /organizations` | |
 | `getOrganization(userSubject, orgId, options?)` | `GET /organizations/{orgId}` | |
 | `updateOrganization(userSubject, orgId, body, options?)` | `PATCH /organizations/{orgId}` | |
